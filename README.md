@@ -9,7 +9,7 @@ For each project with a Vitest config it creates:
 
 Projects that need only one shard get a plain `test-shards` target that runs the whole suite, so the same target name works for every project.
 
-It is a single file with no dependencies beyond `@nx/devkit`. Tested with Nx 24 and Vitest 5.
+It is a single file with no dependencies beyond `@nx/devkit`. Tested with Nx 24 and Vitest 5, in Node and browser mode.
 
 ## Install
 
@@ -135,7 +135,7 @@ To limit a registration to some projects, use Nx's own `include` / `exclude` nex
 | `excludeFiles` | `[]` | Globs, from the project root, for files to leave out. `node_modules`, `dist`, `.git` and `.nx` are always skipped |
 | `filesPerShard` | `20` | Test files per shard, used to work out the shard count |
 | `maxShards` | `20` | Upper limit for the computed shard count. An explicit count in `projects` is not capped |
-| `projects` | `{}` | Per-project settings, keyed by project name or root. A number is the shard count; an object takes `shards` or `filesPerShard` |
+| `projects` | `{}` | Per-project settings, keyed by project name or root. A number is the shard count; an object takes `shards`, `filesPerShard` and `targetConfig` |
 | `distribution` | `hash` | How files are assigned to shards, see below |
 | `command` | `vitest run` | Command to run. `--config <file>` and the shard's files are appended. Change it to add flags, for example `vitest run --reporter=dot` |
 | `targetConfig` | `{}` | Extra target configuration merged into every shard target: `inputs`, `outputs`, `dependsOn`, `options.env` and so on |
@@ -152,6 +152,50 @@ By default shard targets are cacheable with inputs `["default", "^default", { "e
   }
 }
 ```
+
+## Different settings per project or per shard
+
+`targetConfig` at the top level applies to every shard target of every project. A project can replace parts of it in `projects`:
+
+```json
+{
+  "targetName": "test-shards",
+  "targetConfig": {
+    "inputs": ["default", "^production"],
+    "dependsOn": ["^build"]
+  },
+  "projects": {
+    "checkout": {
+      "shards": 8,
+      "targetConfig": {
+        "inputs": ["default", "^production", "{workspaceRoot}/libs/fixtures/**/*"]
+      }
+    }
+  }
+}
+```
+
+To give one shard its own inputs or outputs, declare that shard target in the project's `project.json`. Nx merges it over what the plugin created, so the command stays and only the keys you set change:
+
+```json
+{
+  "name": "checkout",
+  "targets": {
+    "test-shards--shard-3-of-8": {
+      "inputs": [
+        "{projectRoot}/src/cart/**/*",
+        "{projectRoot}/vitest.config.ts",
+        { "externalDependencies": ["vitest"] }
+      ],
+      "outputs": ["{projectRoot}/coverage/shard-3"]
+    }
+  }
+}
+```
+
+Use the `hash` distribution when shards have their own inputs: a shard keeps its files when other test files are added, so its inputs stay correct.
+
+Do not put `dependsOn` for these targets in `targetDefaults`. A `targetDefaults` entry that matches the parent target replaces its list of shards, and the parent then runs nothing. Use `targetConfig`, which is applied only to the targets that run tests.
 
 ## How files are assigned to shards
 

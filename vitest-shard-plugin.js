@@ -8,6 +8,7 @@ const { basename, dirname, join, matchesGlob } = require('node:path');
  * @typedef {object} ProjectOverride
  * @property {number} [shards]
  * @property {number} [filesPerShard]
+ * @property {Record<string, unknown>} [targetConfig]
  *
  * @typedef {object} VitestShardPluginOptions
  * @property {string} [configFile]
@@ -82,14 +83,21 @@ function createProjectNodes(configFile, opts, context) {
     projectRoot,
     files.length
   );
-  const baseCommand = `${opts.command} --config ${basename(configFile)}`;
+  const projectOverride =
+    opts.projects?.[projectName] ?? opts.projects?.[projectRoot];
+  /** @type {Record<string, any>} */
+  const projectTargetConfig =
+    (typeof projectOverride === 'object' && projectOverride.targetConfig) || {};
+  const baseCommand =`${opts.command} --config ${basename(configFile)}`;
   const shared = {
     cache: true,
     inputs: ['default', '^default', { externalDependencies: ['vitest'] }],
     ...opts.targetConfig,
+    ...projectTargetConfig,
     options: {
       cwd: projectRoot,
       ...(opts.targetConfig?.options ?? {}),
+      ...(projectTargetConfig.options ?? {}),
     },
   };
 
