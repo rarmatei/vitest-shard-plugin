@@ -135,7 +135,7 @@ To limit a registration to some projects, use Nx's own `include` / `exclude` nex
 | `excludeFiles` | `[]` | Globs, from the project root, for files to leave out. `node_modules`, `dist`, `.git` and `.nx` are always skipped |
 | `filesPerShard` | `20` | Test files per shard, used to work out the shard count |
 | `maxShards` | `20` | Upper limit for the computed shard count. An explicit count in `projects` is not capped |
-| `projects` | `{}` | Per-project settings, keyed by project name or root. A number is the shard count; an object takes `shards`, `filesPerShard` and `targetConfig` |
+| `projects` | `{}` | Per-project settings, keyed by project name or root. A number is the shard count; an object takes `shards`, `filesPerShard`, `groups` and `targetConfig` |
 | `distribution` | `hash` | How files are assigned to shards, see below |
 | `command` | `vitest run` | Command to run. `--config <file>` and the shard's files are appended. Change it to add flags, for example `vitest run --reporter=dot` |
 | `targetConfig` | `{}` | Extra target configuration merged into every shard target: `inputs`, `outputs`, `dependsOn`, `options.env` and so on |
@@ -204,4 +204,22 @@ Do not put `dependsOn` for these targets in `targetDefaults`. A `targetDefaults`
 
 Changing a project's shard count reassigns its files in both modes.
 
-Files are split by count, not by duration. If one shard is much slower than the rest, raise the shard count for that project.
+Files are split by count, not by duration. If one shard is much slower than the rest, raise the shard count for that project, or move its slow files into a group.
+
+## Groups: give slow files their own shard
+
+`groups` lists files that get a shard to themselves. Each entry is one shard, and holds paths or globs relative to the project root. The groups take the first shards; every other file is spread over the remaining shards as usual:
+
+```json
+"projects": {
+  "explore-v2": {
+    "shards": 12,
+    "groups": [
+      ["src/query-builder/query-builder.test.ts"],
+      ["src/charts/heatmap.test.ts", "src/charts/histogram.test.ts"]
+    ]
+  }
+}
+```
+
+Here shard 1 runs only the query builder test, shard 2 the two chart tests, and shards 3 to 12 the rest. `shards` counts the groups, and is raised to one more than the number of groups when lower. A file that matches several groups goes to the first. A glob also picks up new test files that match it later, so list exact paths to keep a group's file list fixed.

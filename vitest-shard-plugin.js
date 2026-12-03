@@ -8,6 +8,7 @@ const { basename, dirname, join, matchesGlob } = require('node:path');
  * @typedef {object} ProjectOverride
  * @property {number} [shards]
  * @property {number} [filesPerShard]
+ * @property {string[][]} [groups]
  * @property {Record<string, unknown>} [targetConfig]
  *
  * @typedef {object} VitestShardPluginOptions
@@ -77,14 +78,17 @@ function createProjectNodes(configFile, opts, context) {
     return {};
   }
 
+  const projectOverride =
+    opts.projects?.[projectName] ?? opts.projects?.[projectRoot];
+  const groups =
+    (typeof projectOverride === 'object' && projectOverride.groups) || [];
   const shardCount = resolveShardCount(
     opts,
     projectName,
     projectRoot,
-    files.length
+    files.length,
+    groups.length
   );
-  const projectOverride =
-    opts.projects?.[projectName] ?? opts.projects?.[projectRoot];
   /** @type {Record<string, any>} */
   const projectTargetConfig =
     (typeof projectOverride === 'object' && projectOverride.targetConfig) || {};
@@ -117,7 +121,7 @@ function createProjectNodes(configFile, opts, context) {
   }
 
   const shardTargetNames = [];
-  assignToShards(files, shardCount, opts.distribution).forEach((shardFiles, index) => {
+  assignToShards(files, shardCount, opts.distribution, groups).forEach((shardFiles, index) => {
     if (shardFiles.length === 0) {
       return;
     }
@@ -203,8 +207,9 @@ function readProjectName(absoluteRoot) {
  * @param {string} projectName
  * @param {string} projectRoot
  * @param {number} fileCount
+ * @param {number} groupCount
  */
-function resolveShardCount(opts, projectName, projectRoot, fileCount) {
+function resolveShardCount(opts, projectName, projectRoot, fileCount, groupCount) {
   const raw = opts.projects?.[projectName] ?? opts.projects?.[projectRoot];
   const override = typeof raw === 'number' ? { shards: raw } : (raw ?? {});
   const wanted =
@@ -213,7 +218,7 @@ function resolveShardCount(opts, projectName, projectRoot, fileCount) {
       opts.maxShards,
       Math.ceil(fileCount / (override.filesPerShard ?? opts.filesPerShard))
     );
-  return Math.max(1, Math.min(wanted, fileCount));
+  return Math.max(1, groupCount + 1, Math.min(wanted, fileCount));
 }
 
 /**
@@ -225,16 +230,28 @@ function resolveShardCount(opts, projectName, projectRoot, fileCount) {
  * @param {string[]} files
  * @param {number} shardCount
  * @param {string} distribution
+ * @param {string[][]} groups
  */
-function assignToShards(files, shardCount, distribution) {
+function assignToShards(files, shardCount, distribution, groups) {
   /** @type {string[][]} */
   const shards = Array.from({ length: shardCount }, () => []);
-  files.forEach((file, index) => {
+  const rest = files.filter((file) => {
+    const group = groups.findIndex((patterns) =>
+      patterns.some((pattern) => matchesGlob(file, pattern))
+    );
+    if (group === -1) {
+      return true;
+    }
+    shards[group].push(file);
+    return false;
+  });
+  const restShards = shardCount - groups.length;
+  rest.forEach((file, index) => {
     const shard =
       distribution === 'even'
-        ? index % shardCount
-        : createHash('sha1').update(file).digest().readUInt32BE(0) % shardCount;
-    shards[shard].push(file);
+        ? index % restShards
+        : createHash('sha1').update(file).digest().readUInt32BE(0) % restShards;
+    shards[groups.length + shard].push(file);
   });
   return shards;
 }
